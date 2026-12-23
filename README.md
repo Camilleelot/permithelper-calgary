@@ -1,13 +1,23 @@
 # First Permit
 
-For contractors who need a trade permit in Calgary, especially if it's the first one.
+For contractors who need a trade permit in Calgary, especially if it's the first one. It covers gas, furnace and HVAC work.
 
+The site: https://camilleelot.github.io/permithelper-calgary/
+
+- **Front page** (`index.html`): the short answers.
 - **Your first permit** (`first-permit.html`): what nobody tells you when you go out on your own, in the order you'll run into it.
-- **Permit Filler** (`index.html`): paste in a job and it fills out the City's contractor permit form. A tick means the right words are in the right box. If it isn't sure, you get a cross and do that one yourself. The same page has a practice form and a longer list of permit rules and fees.
+- **Permit Filler** (`permit-filler.html`): paste in a job and it fills out the City's contractor permit form. A tick means the right words are in the right box. If it isn't sure, you get a cross and do that one yourself. The same page has a practice form and a longer list of permit rules and fees.
 
-Open either file in a browser. There's nothing to install.
+You can also download the files and open `index.html` in a browser. There's nothing to install.
 
-Unofficial. Not made or approved by the City of Calgary. The rules and prices are from December 22, 2026, and the City's prices go up every January 1.
+Unofficial. Not made or approved by the City of Calgary. The rules and prices are from December 22, 2026.
+
+## Updating the prices
+
+The City puts out a new price list each year. Once 2026 is over, every page starts saying that its prices are from 2026. To bring them up to date:
+
+1. Search the three pages for `$` and `2026`, and change what's out of date.
+2. Change the year in `prices.js`. That takes the note down until the year after.
 
 ## Where Permit Filler stands
 
@@ -24,4 +34,4 @@ These need Node.
 
 ## Licence
 
-MIT. See `LICENSE`.
+MIT. See `LICENSE`. The fonts have their own licence, in `fonts/OFL.txt`.

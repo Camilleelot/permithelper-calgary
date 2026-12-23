@@ -1,11 +1,11 @@
-// Checks the reading rules inside index.html. Nothing to install.
+// Checks the reading rules inside permit-filler.html. Nothing to install.
 //
 //   node test.js          the checks below
 //   node test.js city     also reads real addresses from the City's open address list
 
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
 
-const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+const page = fs.readFileSync(path.join(__dirname, 'permit-filler.html'), 'utf8');
 const code = page.match(/<script id="filler">([\s\S]*?)<\/script>/)[1];
 const rules = vm.runInNewContext(code + '\npermitFiller("rules")');
 const { readAddress, readLines, makePlan, standard, STREET_TYPES, FROM_CODE, LINE_NAMES, plain } = rules;
