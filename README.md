@@ -6,7 +6,7 @@ The site: https://camilleelot.github.io/permithelper-calgary/
 
 - **Front page** (`index.html`): the short answers.
 - **Your first permit** (`first-permit.html`): what nobody tells you when you go out on your own, in the order you'll run into it.
-- **Permit Filler** (`permit-filler.html`): paste in a job and it fills out the City's contractor permit form. A tick means the right words are in the right box. If it isn't sure, you get a cross and do that one yourself. The same page has a practice form and a longer list of permit rules and fees.
+- **Permit Filler** (`permit-filler.html`): paste in a job and it fills out the City's contractor permit form in seconds. It exists because that form can time out after about 10 minutes, and it doesn't tell you until you submit. A tick means the right words are in the right box. If it isn't sure, you get a cross and do that one yourself. The same page has a practice form and a longer list of permit rules and fees.
 
 You can also download the files and open `index.html` in a browser. There's nothing to install.
 
