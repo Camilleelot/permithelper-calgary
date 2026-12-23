@@ -151,10 +151,14 @@ async function city() {
     for (const r of rows) {
       const number = r.house_number + (r.house_alpha || ''), full = FROM_CODE[r.street_type];
       const written = [[r.address, (r.address.match(/^#(\S+) /) || ['', ''])[1]]];      // as the City writes it
+      const street = full && `${number} ${r.street_name} ${nice(full)} ${r.street_quad}`;
       if (full) written.push(                                                           // and as people do
-        [`${number} ${r.street_name} ${nice(full)} ${r.street_quad}, Calgary, AB T2X 1X1`, ''],
-        [`${number} ${r.street_name} ${full} ${r.street_quad} #204`, '204'],
-        [`9-${number} ${r.street_name} ${full} ${r.street_quad}`, '9']);
+        [`${street}, Calgary, AB T2X 1X1 CAN`, ''],
+        [`${street} #204`, '204'],
+        [`${street} 204`, '204'],
+        [`204, ${street}`, '204'],
+        [`204 - ${street}`, '204'],
+        [`9-${street}`, '9']);
       for (const [text, suite] of written) {
         const a = readAddress(text);
         const want = { suite, building: number, street: r.street_name, type: full || '', quadrant: r.street_quad };

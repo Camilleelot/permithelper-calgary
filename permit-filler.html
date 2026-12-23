@@ -321,7 +321,7 @@ function permitFiller(mode, sample) {
         why.street = 'There’s no street name in the address.';
         if (pair) why.suite = why.building = 'Can’t tell the house number from the street.';
       } else if (rest.length > 1 && /^\d+[A-Z]?$/.test(rest[0])) {
-        why.building = why.street = suite || suiteAfter
+        why.building = why.street = suite || suiteAfter || pair
           ? 'Too many numbers before the street name.'
           : `Two numbers at the start. If ${first} is the suite, write it as #${first}.`;
         why.suite = why.building;
