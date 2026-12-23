@@ -5,7 +5,7 @@
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { spawn } = require('child_process');
 
-const page = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+const page = fs.readFileSync(path.join(__dirname, 'permit-filler.html'), 'utf8');
 const code = page.match(/<script id="filler">([\s\S]*?)<\/script>/)[1];
 const TOOL = `${code}\npermitFiller();`;
 
