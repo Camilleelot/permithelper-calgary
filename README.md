@@ -21,7 +21,7 @@ The City puts out a new price list each year. Once 2026 is over, every page star
 
 ## Where Permit Filler stands
 
-- Version 1 got its first try on the City's live form on December 23, 2026. The job name, job number and description went in, but the address and cost didn't. Version 2 finds each box by the City's own field name, like `TotalJobCost`, and only goes by the words printed beside it when there isn't one. It has been used to book one real permit so far, in December 2026. Version 3 only adds the timer.
+- Version 1 got its first try on the City's live form on December 23, 2026. The job name, job number and description went in, but the address and cost didn't. Version 2 finds each box by the City's own field name, like `TotalJobCost`, and only goes by the words printed beside it when there isn't one. It has been used for 11 real permits so far. Version 3 only adds the timer.
 - The timer only knows how long the page has been open, not whether the City has timed you out. The 10 minutes is from real use (the City's own guide says 30). To change it, look for `TIMES_OUT`.
 - Bookmarks don't update themselves. When you change the tool, add one to `VERSION` in `permit-filler.html`, so people can tell which one they have.
 - On December 23, 2026, version 2 read every address in the City's open list (421,093 of them), each written up to seven ways, and got none of them wrong. When it can't be sure, it says so and leaves that part blank.
