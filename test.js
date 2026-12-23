@@ -8,7 +8,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm'), assert = r
 const page = fs.readFileSync(path.join(__dirname, 'permit-filler.html'), 'utf8');
 const code = page.match(/<script id="filler">([\s\S]*?)<\/script>/)[1];
 const rules = vm.runInNewContext(code + '\npermitFiller("rules")');
-const { readAddress, readLines, makePlan, standard, STREET_TYPES, FROM_CODE, LINE_NAMES, plain } = rules;
+const { readAddress, readLines, makePlan, standard, FIELDS, STREET_TYPES, FROM_CODE, LINE_NAMES, plain } = rules;
 
 let count = 0;
 const same = (got, want, about) => { count++; assert.deepStrictEqual(JSON.parse(JSON.stringify(got)), want, about); };
@@ -31,7 +31,22 @@ const GOOD = {
   '12 ROYAL HE NW': '12 ROYAL HE NW',
   '525A 27 AV NE': '525A 27 AV NE',
   '55 Bay View Drive South West': '55 BAY VIEW DR SW',
-  '1 1st Street SW': '1 1 ST SW'
+  '1 1st Street SW': '1 1 ST SW',
+  '204, 1234 5 Street SW': '#204 1234 5 ST SW',
+  '204 - 1234 5 Street SW': '#204 1234 5 ST SW',
+  'Unit 204 - 1234 5 Street SW': '#204 1234 5 ST SW',
+  '1234 5 Street SW - Unit 204': '#204 1234 5 ST SW',
+  '1234 5 Street SW 204': '#204 1234 5 ST SW',
+  '1234 5 Street Southwest, 204, Calgary, AB T2X 1X1 CAN': '#204 1234 5 ST SW',
+  '1234 5 Street Southwest, Calgary, AB T2X 1X1 CAN': '1234 5 ST SW',
+  '800 - 8 Avenue SW': '800 8 AV SW',
+  '800, 8 Avenue SW': '800 8 AV SW',
+  '1234-5 ST NW': '1234 5 ST NW',
+  '204, 800 - 8 Avenue SW': '#204 800 8 AV SW',
+  '#204 800 – 8 Avenue SW': '#204 800 8 AV SW',
+  '204, 1234 Macleod Trail SE': '#204 1234 MACLEOD TR SE',
+  '1234, Macleod Trail SE': '1234 MACLEOD TR SE',
+  '10 Autumn Walkway SE': '10 AUTUMN WK SE'
 };
 for (const [text, want] of Object.entries(GOOD)) {
   const a = readAddress(text);
@@ -48,7 +63,15 @@ const UNSURE = {
   '101 2012 29 ST SW': ['building', 'street', 'suite'],
   '101 2012 Somervale Court SW': ['building', 'street', 'suite'],
   '1234-1236 5 ST NW': ['building', 'suite'],
-  '1234-5 ST NW': ['building', 'street', 'suite'],
+  '204, 215 5 ST SW': ['building', 'suite'],
+  '204-1234 ST SW': ['building', 'street', 'suite'],
+  '1234, 5 A ST NW': ['building', 'street', 'suite'],
+  '1234-5 A ST NW': ['building', 'street', 'suite'],
+  '1234, 16 Avenue Service Road NW': ['building', 'street', 'suite'],
+  'Upper - 1234 5 ST SW': ['suite'],
+  '#100-200 1234 5 ST SW': ['building', 'street', 'suite'],
+  '#100/200 1234 5 ST SW': ['building', 'street', 'suite'],
+  '1234 5 ST NW 403-555-0100': ['suite'],
   '1234 5 ST NW basement': ['suite'],
   '#4 1234 5 ST NW #5': ['suite'],
   '1234 1/2 5 ST NW': ['street'],
@@ -81,10 +104,27 @@ same(by('Address: 10 Autumn GR SE\nStreet type: Grove').type.value, 'GROVE');
 same(by('Address: 10 Autumn GR SE').type.value, '');
 same(by('Description: Replace furnace\nand vent it outside').description.value, 'Replace furnace and vent it outside');
 same(by('Address\t800 Macleod Trail SE').building.value, '800');
-same(by('Operational test: No')['extra Operational test'].value, 'No');
+same(by('Operational test: No').opTest.value, 'No');
+same(by('Fuel type: Propane')['extra Fuel type'].value, 'Propane');
+
+// A line that only says "Phone" or "Email" goes with the person above it.
+const people = by('Address: 1234 5 ST NW\nOwner: Olive Owner\nPhone: 403-555-0101\nEmail: olive@example.com\nCost:\nCQT: Sam Sample\nPhone: 403-555-0100');
+same(people.ownerPhone.value, '403-555-0101');
+same(people.ownerEmail.value, 'olive@example.com');
+same(people.ownerEmail2.value, 'olive@example.com');
+same(people.cqtPhone.value, '403-555-0100');
+same(people.cost.why, 'It wasn’t in what you pasted.');
+same(by('Phone: 403-555-0101\nOwner: Olive Owner')['extra Phone'].value, '403-555-0101');
+
+// "Work" is the type of work only when it says so.
+same(by('Work: Improvement').work.value, 'Improvement');
+same(by('Work: furnace\nType of work: Improvement').work.value, 'Improvement');
+same(by('Work: furnace')['extra Work'].value, 'furnace');
 same(readLines('800 Macleod Trail SE').loose, ['800 Macleod Trail SE']);
 
 // ---- The page itself ----
+const cityNames = FIELDS.map(f => f.city).filter(Boolean);
+same(new Set(cityNames).size, cityNames.length, 'two fields share one of the City’s names');
 same(Object.keys(STREET_TYPES).length, 47);
 same(new Set(Object.values(STREET_TYPES)).size, 47);
 const template = page.match(/<pre id="lines">([\s\S]*?)<\/pre>/)[1];

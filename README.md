@@ -21,8 +21,9 @@ The City puts out a new price list each year. Once 2026 is over, every page star
 
 ## Where Permit Filler stands
 
-- It has only been run on practice forms, never on the City's live one. It finds each box by the name printed beside it, using the names in the City's public manual and paper forms.
-- It has read every address in the City's open list (421,093 of them on December 22, 2026), each written up to four ways, and got none of them wrong. When it can't be sure, it says so and leaves that part blank.
+- Version 1 got its first try on the City's live form on December 23, 2026. The job name, job number and description went in, but the address and cost didn't. Version 2 finds each box by the City's own field name, like `TotalJobCost`, and only goes by the words printed beside it when there isn't one. It hasn't been run on the live form yet.
+- Bookmarks don't update themselves. When you change the tool, add one to `VERSION` in `permit-filler.html`, so people can tell which one they have.
+- On December 22, 2026, version 1 read every address in the City's open list (421,093 of them), each written up to four ways, and got none of them wrong. Version 2 understands a few more ways of writing one. It hasn't been through the City's list yet, only made-up addresses. When it can't be sure, it says so and leaves that part blank.
 - It never clicks Next, ticks the declaration or touches payment. It sends nothing and saves nothing.
 
 ## Tests

@@ -3,11 +3,8 @@
 //   node test-forms.js
 
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
+const { pathToFileURL } = require('url');
 const { spawn } = require('child_process');
-
-const page = fs.readFileSync(path.join(__dirname, 'permit-filler.html'), 'utf8');
-const code = page.match(/<script id="filler">([\s\S]*?)<\/script>/)[1];
-const TOOL = `${code}\npermitFiller();`;
 
 const JOB = `Address: #204 1234 5 Street NW
 Category: Multi-Family
@@ -84,9 +81,61 @@ const LAYOUTS = {
 LAYOUTS['a form inside a frame'] = () => `<h1>Permits</h1><iframe width="900" height="900" srcdoc="${LAYOUTS['an old-style table']().replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></iframe><iframe sandbox srcdoc="<p>Someone else's</p>"></iframe>`;
 const table = LAYOUTS['an old-style table'];
 
+// The box names here are the ones on the City's live form. The rest is made up, and the words beside the boxes are no help on purpose.
+const NAMED = {
+  text: (name, id, extra = '') => `<input name="${name}_4501" data-t="${id}" ${extra}>`,
+  list: (name, id, options) => `<select name="${name}_4501" data-t="${id}"><option value=""></option>${options.map(o => `<option>${o}</option>`).join('')}</select>`,
+  pick: (name, id, options) => options.map(o => `<input type="radio" name="${name}_4501" value="${o}" data-t="${id}" data-o="${o}">${o}`).join(' '),
+  // Three boxes for one number. If the page hears about one before the others are in, it wipes it.
+  phone: (name, id) => `<input type="hidden" name="${name}_4501"><span class="phone">` + [3, 3, 4].map((size, i) => `<input name="${name}_${i + 1}" data-t="${id}" size="${size}" maxlength="${size}">`).join('-') + '</span>'
+};
+const cityForm = () => {
+  const { text, list, pick, phone } = NAMED, row = (words, ...boxes) => `<tr><td>${words}</td>${boxes.map(b => `<td>${b}</td>`).join('')}</tr>`;
+  return '<table>'
+    + row('Section 1: *', pick('ResidentialCommercial', 'category', ['Commercial', 'Multi-Family', 'Residential']))
+    + row('Section 2: *', pick('TypeOfWork2', 'work', ['New', 'Improvement']))
+    + row('Job Address: *', text('WebAddressSuite', 'suite', 'size="5"'), text('WebAddressHouseNumber', 'building'), text('WebAddressStreetName', 'street'),
+      list('WebAddressStreetTypeName', 'type', ['AVENUE', 'STREET', 'TRAIL', 'WALK / WALKWAY']), list('WebAddressQuadrant', 'quadrant', ['NE', 'NW', 'SE', 'SW']))
+    + row('Remarks: *', `<textarea name="Remarks_4501" data-t="description"></textarea>`) + row('Where on site:', text('SpecificLocation', 'location'))
+    + row('Total Job Cost: * Include materials and labour', text('TotalJobCost', 'cost')) + row('', '<input type="checkbox" data-t="late"> Charge working without a permit fee')
+    + row('Project: *', text('ProjectName', 'jobname')) + row('Your file:', text('MyProjectNumber', 'jobnumber'))
+    + row('Tradesperson: *', `<select name="CityQualifiedTradesmen_4501" data-t="cqt"><option value="">Select</option><option value="7" phone="403-555-0177">Pat Practice</option><option value="8" phone="(403) 555-0188">Sam B Sample</option></select>`)
+    + row('Their number: *', phone('CQTContactNumber', 'cqtphone')) + row('', '<input type="checkbox" name="OnSiteContactSameAsCQT_4501" data-t="same"> Use the above')
+    + row('Field agent:', list('SiteContactFieldAgent', 'contact', ['Pat Practice', 'Robin Example'])) + row('Agent number:', phone('OSContactPhoneNum', 'contactphone'))
+    + row('Temp: *', pick('TemporaryGasYesNo', 'gas', ['Yes', 'No'])) + row('Test: *', pick('OperationalTestRequiredYesNo', 'optest', ['Yes', 'No']))
+    + row('Customer: *', text('HomeownerName', 'owner')) + row('Customer number: *', phone('HomeownerContactNumber', 'ownerphone'))
+    + row('E-mail:', text('HomeownersEmailAddress', 'owneremail')) + row('And again:', text('HomeownersEmailAddressConfirm', 'owneremail2'))
+    + row('Related:', text('RelatedBuildingPermitNumber', 'related')) + row('', '<input type="checkbox" data-t="declare"> I declare that this is correct') + `</table><script>
+      for (const phone of document.querySelectorAll('.phone')) phone.onchange = () => {
+        for (const part of phone.children) if (part.value.length !== part.maxLength) part.value = '';
+      };</script>`;
+};
+const CITY_JOB = JOB.replace('Temporary gas: No', 'Temporary gas: No\nOperational test: No');
+const CITY_DONE = { ...DONE, type: 'STREET', cqt: 'Sam B Sample', optest: 'No', owneremail2: 'olive@example.com', cqtemail: undefined, cqtemail2: undefined, noemail: undefined };
+
 // ---- Things that can go wrong ----
 const swap = (from, to) => { assert(JOB.includes(from), from); return JOB.replace(from, to); };
+const row = (words, ...boxes) => `<tr><td>${words}</td>${boxes.map(b => `<td>${b}</td>`).join('')}</tr>`;
+const script = code => `<script>{ const box = name => document.querySelector('[data-t=' + name + ']'); ${code} }</script>`;
 const TROUBLE = [
+  // On the City's own form
+  { about: 'the cost only showing up once the type of work is picked', job: CITY_JOB, html: cityForm() + script(`const row = box('cost').closest('tr'); row.style.display = 'none';
+      for (const r of document.querySelectorAll('[data-t=work]')) r.onclick = () => setTimeout(() => { row.style.display = ''; }, 120);`), todo: [], has: { cost: '6500' } },
+  { about: 'a page that wipes the cost the first time', job: CITY_JOB, html: cityForm() + script(`let times = 0; box('cost').onchange = e => { if (!times++) setTimeout(() => { e.target.value = ''; }, 120); };`), todo: [], has: { cost: '6500' } },
+  { about: 'the street name offering suggestions if it thinks someone is typing', job: CITY_JOB, html: cityForm() + script(`box('street').oninput = e => { e.target.value = ''; };`), todo: [], has: { street: '5' } },
+  { about: 'a page that writes the cost its own way', job: CITY_JOB, html: cityForm() + script(`box('cost').onblur = e => { e.target.value = '$6,500.00'; };`), todo: [], has: { cost: '$6,500.00' } },
+  { about: 'a walk, which the City lists as WALK / WALKWAY', job: CITY_JOB.replace('5 Street NW', 'Autumn Walk SE'), html: cityForm(), todo: [], has: { type: 'WALK / WALKWAY', street: 'AUTUMN' } },
+  { about: 'no phone number for the CQT, when the City has it', job: CITY_JOB.replace('CQT phone: 403-555-0100\n', ''), html: cityForm(), todo: [], has: { cqtphone: '4035550188' }, notes: ['From the City’s own list.'] },
+  { about: 'a phone number the page fills in by itself', job: CITY_JOB.replace('CQT phone: 403-555-0100\n', ''), html: cityForm() + script(`box('cqt').onchange = () => document.querySelectorAll('[data-t=cqtphone]').forEach((part, i) => { part.value = ['403', '555', '0122'][i]; });`), todo: [], there: ['CQT phone'], has: { cqtphone: '4035550122' } },
+  { about: 'a contact who isn’t the CQT', job: CITY_JOB.replace('Contact: same as CQT', 'Contact: Robin Example\nContact phone: 403-555-0133'), html: cityForm() + script(`box('same').checked = true;`), todo: [], has: { same: false, contact: 'Robin Example', contactphone: '4035550133' } },
+  { about: 'two tradespeople who both fit', job: CITY_JOB.replace('CQT: Sam Sample', 'CQT: Sample'), html: cityForm().replace('Pat Practice</option>', 'Pat Sample</option>'), todo: ['CQT'], has: { cqt: '' } },
+  { about: 'only what the job software gives you', job: 'Address: 1234 5 Street Southwest, Calgary, AB T2X 1X1 CAN\nOwner: Olive Owner\nPhone: 403-555-0101\nEmail: olive@example.com\nCost: \nWork: furnace\nJob Number: 1001', html: cityForm(),
+    todo: ['Category of work', 'Type of work', 'Description', 'Total job cost', 'Job name', 'CQT', 'CQT phone', 'On-site contact', 'Temporary gas', 'Operational test'], unused: ['Work'],
+    has: { suite: '', building: '1234', street: '5', type: 'STREET', quadrant: 'SW', owner: 'Olive Owner', ownerphone: '4035550101', owneremail2: 'olive@example.com', jobnumber: '1001', cost: '' } },
+  { about: 'two boxes with the same City name', job: CITY_JOB, html: cityForm() + '<input name="TotalJobCost_9" data-t="second">', todo: ['Total job cost'], has: { cost: '', second: '' } },
+  { about: 'five address boxes with one name between them', html: '<table>' + row('Job Address: *', ...BOXES.slice(0, 5).map(b => box(b))) + '</table>' + BOXES.slice(5).map(b => LAYOUTS['names tied to their boxes']().match(new RegExp(`<(p|fieldset)>(?:(?!</\\1>).)*data-t="${b[2]}".*?</\\1>`))[0]).join(''), todo: ['Job address'], has: { suite: '', building: '' } },
+
+  // On other kinds of forms
   { about: 'a short address code that could mean two things', job: swap('5 Street NW', 'Autumn GR SE'), html: table(), todo: ['Street type'], has: { type: '', street: 'AUTUMN', building: '1234' } },
   { about: 'nothing for the type of work', job: swap('Type of work: Improvement', 'Type of work:'), html: table(), todo: ['Type of work'], has: { work: '' } },
   { about: 'a type of work the form doesn’t offer', job: swap('Improvement', 'Tankless water heater'), html: table(), todo: ['Type of work'], has: { work: '' } },
@@ -97,11 +146,11 @@ const TROUBLE = [
   { about: 'a page that tidies what you type', html: table() + `<script>
       document.querySelector('[data-t=ownerphone]').onchange = e => { e.target.value = '(403) 555-0101'; };
       document.querySelector('[data-t=owner]').onblur = e => { e.target.value = e.target.value.toUpperCase(); };</script>`, todo: [], has: { ownerphone: '(403) 555-0101', owner: 'OLIVE OWNER' } },
-  { about: 'a page that swaps in a different phone number', html: table() + `<script>
-      document.querySelector('[data-t=cqt]').onchange = () => setTimeout(() => { document.querySelector('[data-t=cqtphone]').value = '403-555-0199'; }, 60);</script>`, todo: ['CQT phone'], has: { cqtphone: '403-555-0199' } },
+  { about: 'a page that puts in its own phone number first', html: table() + script(`box('cqt').onchange = () => setTimeout(() => { box('cqtphone').value = '403-555-0199'; }, 60);`), todo: [], has: { cqtphone: '403-555-0100' } },
+  { about: 'a page that swaps in a different phone number', html: table() + script(`box('cqtphone').onchange = e => setTimeout(() => { e.target.value = '403-555-0199'; }, 60);`), todo: ['CQT phone'], has: { cqtphone: '403-555-0199' } },
   { about: 'a page that wipes a box', html: table() + `<script>document.querySelector('[data-t=cost]').onchange = e => { e.target.value = ''; };</script>`, todo: ['Total job cost'], has: { cost: '' } },
-  { about: 'a page that rebuilds itself part way through', html: `<div id="all">${table()}</div><script>
-      document.querySelector('[data-t=owneremail]').onchange = () => setTimeout(() => { const all = document.getElementById('all'); all.innerHTML = all.innerHTML; }, 40);</script>`, todo: 'everything' },
+  { about: 'a page that rebuilds itself once', html: `<div id="all">${table()}</div>` + script(`box('owneremail').onchange = () => setTimeout(() => { const all = document.getElementById('all'); all.innerHTML = all.innerHTML; }, 40);`), todo: [], has: { cost: '6500', owneremail: 'olive@example.com' } },
+  { about: 'a page that keeps rebuilding itself', html: `<div id="all">${table()}</div>` + script(`document.addEventListener('change', e => { if (e.target.dataset.t === 'owneremail') setTimeout(() => { const all = document.getElementById('all'); all.innerHTML = all.innerHTML; }, 40); });`), todo: 'everything' },
   { about: 'three boxes all called Phone Number', html: table().replace(/(CQT|Contact|Homeowner) Phone Number/g, 'Phone Number'), todo: ['CQT phone', 'Owner phone'], extra: ['Phone Number'], has: { cqtphone: '', ownerphone: '' } },
   { about: 'two boxes with exactly the same name', html: table() + '<p>CQT Phone Number: <input data-t="second"></p>', todo: ['CQT phone'], has: { cqtphone: '', second: '' } },
   { about: 'a description too long for its box', job: swap('Replace furnace in the suite', 'x'.repeat(60)), html: table().replace('data-t="description"', 'data-t="description" maxlength="50"'), todo: ['Description'], has: { description: '' } },
@@ -126,12 +175,13 @@ const READ = `(() => {
     if (el.type === 'radio') has[t] = el.checked ? el.dataset.o : has[t] || '';
     else if (el.type === 'checkbox') has[t] = el.checked;
     else if (el.tagName === 'SELECT') has[t] = el.value ? el.selectedOptions[0].text : '';
-    else has[t] = el.value;
+    else has[t] = (has[t] || '') + el.value;          // a phone number can be three boxes
   }
   const root = document.getElementById('permit-filler').shadowRoot, group = {};
   for (const h of root.querySelectorAll('h3')) group[h.textContent] = [...h.nextElementSibling.querySelectorAll('b')].map(b => b.textContent);
   const says = [...root.querySelectorAll('.warn:not([hidden])')].map(w => w.textContent).join(' ');
-  return { has, todo: group['For you to do'] || [], ok: group['Filled in'] || [], unused: group['Not on this page'] || [], says };
+  const notes = [...root.querySelectorAll('li')].filter(li => li.querySelector('.yes')).flatMap(li => [...li.querySelectorAll('div > div:not(.value)')].map(d => d.textContent));
+  return { has, notes, todo: group['For you to do'] || [], ok: group['Filled in'] || [], there: group['Already on the form'] || [], unused: group['Not on this page'] || [], says };
 })()`;
 
 (async () => {
@@ -141,7 +191,9 @@ const READ = `(() => {
     '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => p && fs.existsSync(p));
   if (!chrome) throw new Error('Couldn’t find Chrome or Edge. Set CHROME to where it is.');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'permit-filler-'));
-  const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-extensions', 'about:blank']);
+  const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-extensions',
+    '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
+    '--blink-settings=primaryPointerType=4,availablePointerTypes=4', 'about:blank']);      // the last one says there's a mouse
   let failed = 0;
   try {
     const address = await new Promise((yes, no) => {
@@ -159,59 +211,91 @@ const READ = `(() => {
     });
 
     // Each check gets its own tab.
-    async function attempt(html, job) {
-      const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    async function tab(url) {
+      const { targetId } = await send('Target.createTarget', { url });
       const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+      await send('Emulation.setFocusEmulationEnabled', { enabled: true }, sessionId);
       const run = async expression => {
         const { result, exceptionDetails: bad } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
         if (bad) throw new Error(bad.exception ? bad.exception.description : bad.text);
         return result.value;
       };
+      return { run, shut: () => send('Target.closeTarget', { targetId }) };
+    }
+
+    // What gets tested is the bookmark on the page, just as someone would drag it.
+    const site = await tab(pathToFileURL(path.join(__dirname, 'permit-filler.html')).href);
+    const bookmark = await site.run(`new Promise(done => { const look = () => { const a = document.getElementById('bookmark'); a && a.protocol === 'javascript:' ? done(a.href) : setTimeout(look, 50); }; look(); })`);
+    assert(bookmark.length < 65536, 'Firefox won’t keep a bookmark this long');
+    const TOOL = decodeURIComponent(bookmark.slice('javascript:'.length));
+    await site.shut();
+
+    async function start(html, job) {
+      const { run, shut } = await tab('about:blank');
       await run(`document.open(); document.write(${JSON.stringify('<!DOCTYPE html><body>' + html)}); document.close(); new Promise(done => setTimeout(done, 150))`);
       await run(TOOL);
-      await run(`(async () => {
+      await run(`{
         const root = document.getElementById('permit-filler').shadowRoot, area = root.querySelector('textarea');
         area.value = ${JSON.stringify(job)}; area.dispatchEvent(new Event('input'));
         root.querySelector('button.go').click();
-        for (let i = 0; i < 40 && !root.querySelector('h3, .warn:not([hidden])'); i++) await new Promise(done => setTimeout(done, 50));
+      }`);
+      return { run, shut };
+    }
+    async function attempt(html, job) {
+      const { run, shut } = await start(html, job);
+      await run(`(async () => {
+        const root = document.getElementById('permit-filler').shadowRoot;
+        for (let i = 0; i < 600 && !root.querySelector('h3, .warn:not([hidden])'); i++) await new Promise(done => setTimeout(done, 50));
       })()`);
-      const seen = await run(READ);
-      seen.run = run;
-      seen.shut = () => send('Target.closeTarget', { targetId });
-      return seen;
+      return { ...await run(READ), run, shut };
     }
     const report = async (about, check) => {
-      try { await check(); console.log('  ok    ' + about); }
-      catch (e) { failed++; console.log('  WRONG ' + about + '\n        ' + e.message.split('\n').slice(0, 14).join('\n        ')); }
+      try { await check(); return '  ok    ' + about; }
+      catch (e) { failed++; return '  WRONG ' + about + '\n        ' + e.message.split('\n').slice(0, 14).join('\n        '); }
     };
 
-    console.log('Every box filled, whatever the page looks like:');
-    await Promise.all(Object.entries(LAYOUTS).map(([about, html]) => report(about, async () => {
-      const seen = await attempt(html(), JOB);
+    const sameValue = (t, got, want) => assert.strictEqual(/phone$/.test(t) && got ? got.replace(/\D/g, '') : got, /phone$/.test(t) && want ? want.replace(/\D/g, '') : want, `${t}: got "${got}", wanted "${want}"`);
+    const forms = [...Object.entries(LAYOUTS).map(([about, html]) => [about, html(), JOB, DONE]), ['the City’s own box names', cityForm(), CITY_JOB, CITY_DONE]];
+    const everyBox = Promise.all(forms.map(([about, html, job, done]) => report(about, async () => {
+      const seen = await attempt(html, job);
       assert.deepStrictEqual(seen.todo, []);
-      for (const [t, want] of Object.entries(DONE)) assert.strictEqual(seen.has[t], want, `${t}: got "${seen.has[t]}", wanted "${want}"`);
+      for (const [t, want] of Object.entries(done)) sameValue(t, seen.has[t], want);
       assert.strictEqual(seen.ok.length, 21);
       await seen.shut();
     })));
 
-    console.log('When something is off:');
-    await Promise.all(TROUBLE.map(t => report(t.about, async () => {
+    const trouble = Promise.all(TROUBLE.map(t => report(t.about, async () => {
       const seen = await attempt(t.html, t.job === undefined ? JOB : t.job);
       if (t.says) assert(seen.says.includes(t.says), `it said "${seen.says}"`);
       else if (t.todo === 'everything') { assert.deepStrictEqual(seen.ok, []); assert(seen.todo.length >= 21, 'lost track of some boxes'); }
       else assert.deepStrictEqual([...new Set(seen.todo)].sort(), [...t.todo, ...(t.extra || [])].sort());
-      if (t.unused) assert.deepStrictEqual(seen.unused, t.unused);
+      for (const group of ['unused', 'there', 'notes']) if (t[group]) assert.deepStrictEqual(seen[group], t[group]);
       for (const [k, want] of Object.entries(t.has || {})) assert.strictEqual(seen.has[k], want, `${k}: got "${seen.has[k]}", wanted "${want}"`);
       assert.notStrictEqual(seen.has.declare, true);
       assert.notStrictEqual(seen.has.late, true);
       if (t.also) assert(await seen.run(t.also), t.also);
       await seen.shut();
     })));
+    const closing = report('closing it part way stops it', async () => {
+      const { run, shut } = await start(cityForm(), CITY_JOB);
+      const filled = `[...document.querySelectorAll('[data-t]')].filter(el => /radio|checkbox/.test(el.type) ? el.checked : el.value).length`;
+      const [soon, later] = await run(`(async () => {
+        const nap = ms => new Promise(done => setTimeout(done, ms)), count = () => ${filled};
+        await nap(900); document.getElementById('permit-filler').shadowRoot.querySelector('button.x').click(); await nap(300);
+        const soon = count(); await nap(1500); return [soon, count()];
+      })()`);
+      assert(soon > 0 && soon < 10, `it had filled ${soon}`);
+      assert.strictEqual(later, soon);
+      await shut();
+    });
+    console.log(['Every box filled, whatever the page looks like:', ...await everyBox, 'When something is off:', ...await trouble, await closing].join('\n'));
     socket.close();
   } finally {
-    const gone = new Promise(done => browser.once('exit', done));
-    browser.kill();
-    await gone;
+    if (browser.exitCode === null) {
+      const gone = new Promise(done => browser.once('exit', done));
+      browser.kill();
+      await gone;
+    }
     try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { /* Windows is still holding it */ }
   }
   console.log(failed ? `${failed} went wrong.` : 'All good.');

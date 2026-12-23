@@ -94,15 +94,17 @@
       <li>Click the bookmark, paste in the job, and press <b>Fill the form</b>.</li>
       <li>Do the crosses yourself, read the whole form over, then click Next.</li>
     </ol>
+    <p><b>Dragged it here before?</b> Bookmarks don’t update themselves, so delete the old one and drag this one instead. This is version <span id="version">2</span>, and it says so when you open it.</p>
 
     <h3>What to paste</h3>
-    <p>One line each: a name, a colon, then the answer. Skip anything you don’t have. For the contact, you can write “same as CQT”. If the form has a box that isn’t on this list, add a line that starts with the name printed beside that box.</p>
+    <p>One line each: a name, a colon, then the answer. Skip anything you don’t have. Temporary gas and operational test are only on the gas form. For the contact, you can write “same as CQT”. If the form has a box that isn’t on this list, add a line that starts with the name printed beside that box.</p>
 <pre id="lines">Address:
 Category:
 Type of work:
 Description:
 Location:
 Temporary gas:
+Operational test:
 Cost:
 Job name:
 Job number:
@@ -118,7 +120,7 @@ Owner email:</pre>
     <h3>What it won’t do</h3>
     <p>It never clicks Next, ticks the declaration, ticks “working without a permit”, or touches payment. It doesn’t send or save anything, so the job stays in your browser tab.</p>
     <h3>What hasn’t been tested</h3>
-    <p>So far it has only been run on practice forms, never on the City’s live one. It finds each box by the name printed beside it, and those names come from the City’s public manual and paper forms. Expect a few crosses the first time.</p>
+    <p>Version 1 got its first try on the City’s live form on December 23, 2026. The job name, job number and description went in, but the address and cost didn’t. Version 2 finds each box by the City’s own name for it instead of the words printed beside it, which should fix both. It hasn’t been tried on the live form yet, so expect a few crosses.</p>
   </section>
 
   <section id="info">
@@ -202,10 +204,13 @@ Owner email:</pre>
  *   permitFiller('rules')   hands back the reading rules, for test.js
  *
  * The one rule it follows: a tick means the value came from what was pasted, went into
- * a box with the right name, and was still there afterwards. Anything else is a cross.
+ * the right box, and was still there afterwards. Anything else is a cross. The one exception
+ * is the CQT's phone number. If it wasn't pasted, it comes from the City's own list, and says so.
  */
 function permitFiller(mode, sample) {
   'use strict';
+
+  const VERSION = 2;     // Add one whenever the tool changes. Bookmarks don't update themselves.
 
   // ---- Words ---------------------------------------------------------------
 
@@ -231,8 +236,9 @@ function permitFiller(mode, sample) {
   // Everyday short forms that aren't on the City's list but can only mean one thing.
   const SHORT_FORMS = {
     AVE: 'AVENUE', BLVD: 'BOULEVARD', CENTER: 'CENTRE', CIR: 'CIRCLE', CRES: 'CRESCENT', CRT: 'COURT',
-    CT: 'COURT', CTR: 'CENTRE', GDNS: 'GARDENS', GRN: 'GREEN', GRV: 'GROVE', HTS: 'HEIGHTS',
-    HWY: 'HIGHWAY', PK: 'PARK', PKWY: 'PARKWAY', PKY: 'PARKWAY', TERR: 'TERRACE', TRL: 'TRAIL'
+    CT: 'COURT', CTR: 'CENTRE', GDN: 'GARDENS', GDNS: 'GARDENS', GRN: 'GREEN', GRV: 'GROVE',
+    GT: 'GATE', HTS: 'HEIGHTS', HWY: 'HIGHWAY', MNR: 'MANOR', PK: 'PARK', PKWY: 'PARKWAY',
+    PKY: 'PARKWAY', TERR: 'TERRACE', TRL: 'TRAIL', WALKWAY: 'WALK'
   };
   const FROM_CODE = Object.fromEntries(Object.entries(STREET_TYPES).map(([name, code]) => [code, name]));
   const QUADRANTS = { NE: 'NORTHEAST', NW: 'NORTHWEST', SE: 'SOUTHEAST', SW: 'SOUTHWEST' };
@@ -245,9 +251,13 @@ function permitFiller(mode, sample) {
     const why = got.why;
 
     let s = (' ' + String(text || '').toUpperCase() + ' ')
-      .replace(/[\u2010-\u2015]/g, '-').replace(/\./g, '').replace(/[,;\s]+/g, ' ').replace(/# +/g, '#')
+      .replace(/[\u2010-\u2015]/g, '-').replace(/\./g, '').replace(/[;\s]+/g, ' ').replace(/# +/g, '#')
+      // "204 - 1234 5 ST" and "204, 1234 5 ST" both mean "204-1234 5 ST". But in "1234, 5 ST" the 5 is the street.
+      .replace(/^ ((?:#|(?:SUITE|STE|UNIT|APT|APARTMENT|BAY) #?)?[A-Z0-9]+) ?- ?(?=\d)/, ' $1-')
+      .replace(/^ ([A-Z]?\d+[A-Z]?|[A-Z]) ?, ?(?=\d+[A-Z]? (- )?(?!(ST|STREET|AV|AVE|AVENUE|[A-Z]) )[A-Z0-9])/, ' $1-')
+      .replace(/ - /g, ' ').replace(/[, ]+/g, ' ')
       .replace(/ NORTH ?([EW])(AST|EST) /g, ' N$1 ').replace(/ SOUTH ?([EW])(AST|EST) /g, ' S$1 ');
-    const tail = / (CANADA|AB|ALTA|ALBERTA|CALGARY|[A-Z]\d[A-Z] ?\d[A-Z]\d) $/;
+    const tail = / (CANADA|CAN|AB|ALTA|ALBERTA|CALGARY|[A-Z]\d[A-Z] ?\d[A-Z]\d) $/;
     while (tail.test(s)) s = s.replace(tail, ' ');
     const words = s.trim().split(' ').filter(Boolean);
 
@@ -262,10 +272,10 @@ function permitFiller(mode, sample) {
     const after = words.slice(q + 1).join(' ');
     let head = words.slice(0, q).join(' ');
 
-    // Suite: "#204 1234 ...", "Unit 204, 1234 ...", "204-1234 ..." or "... NW #204"
+    // Suite: "#204 1234 ...", "Unit 204, 1234 ...", "204-1234 ...", "... NW #204" or "... NW, 204"
     let suite = '', suiteAfter = '';
     if (after) {
-      const m = after.match(/^(?:#|(?:SUITE|STE|UNIT|APT|APARTMENT|BAY) #?)([A-Z0-9-]+)$/);
+      const m = after.match(/^(?:#|(?:SUITE|STE|UNIT|APT|APARTMENT|BAY) #?)([A-Z0-9-]+)$/) || after.match(/^(\d{1,4}[A-Z]?)$/);
       if (m) suiteAfter = m[1];
       else why.suite = `Not sure what “${after}” means.`;
     }
@@ -287,10 +297,17 @@ function permitFiller(mode, sample) {
     // House number.
     const first = rest.shift() || '';
     const pair = first.match(/^([A-Z0-9]+)-(\d+[A-Z]?)$/);
-    if (pair && !suite) {
+    if (pair && !rest.length && /^\d+[A-Z]?-\d{1,3}[A-Z]?$/.test(first) && /^(STREET|AVENUE)$/.test(got.type)) {
+      got.building = pair[1];                  // "800 - 8 Avenue SW" is number 800 on 8 Avenue
+      rest.push(pair[2]);
+    } else if (pair && !suite) {
       const near = pair[1].length === pair[2].length && Math.abs(Number(pair[1]) - Number(pair[2])) <= 50;
       if (near) why.suite = why.building = `“${first}” could be a suite and a house, or two houses.`;
-      else { suite = pair[1]; got.building = pair[2]; }
+      else {
+        got.building = pair[2];
+        if (/^[A-Z]{2,}$/.test(pair[1])) why.suite = `Not sure what “${pair[1]}” means.`;
+        else suite = pair[1];
+      }
     } else if (/^\d+[A-Z]?$/.test(first)) {
       got.building = first;
     } else {
@@ -307,7 +324,10 @@ function permitFiller(mode, sample) {
         why.building = why.street = suite || suiteAfter
           ? 'Too many numbers before the street name.'
           : `Two numbers at the start. If ${first} is the suite, write it as #${first}.`;
-        if (!suite && !suiteAfter) why.suite = why.building;
+        why.suite = why.building;
+      } else if (/^[A-Z]$/.test(street)) {
+        why.building = why.street = 'Can’t tell the house number from the street.';
+        if (pair) why.suite = why.building;
       } else if (/[^A-Z0-9' &-]/.test(street)) {
         why.street = `Not sure about “${street}”.`;
       } else {
@@ -323,40 +343,44 @@ function permitFiller(mode, sample) {
 
   // ---- What the form asks for ----------------------------------------------
 
-  // box:  names that may be printed beside the box on the form
+  // city: the City's own name for the box, inside the page. There's more after it, like TotalJobCost_123.
+  // box:  names that may be printed beside the box, for a form that doesn't have the City's names
   // line: other names that work in what you paste
   // must: the City wants it, so say so if it's missing
+  // They get filled in from the top down, in the order that has worked on the live form.
   const FIELDS = [
-    { key: 'suite', name: 'Suite', box: ['Suite', 'Suite #', 'Unit #'], line: ['Unit'] },
-    { key: 'building', name: 'Building number', box: ['Building #', 'Building', 'House #', 'House No'], must: true },
-    { key: 'street', name: 'Street name', box: ['Street name', 'Street'], must: true },
-    { key: 'type', name: 'Street type', box: ['Street type'], must: true },
-    { key: 'quadrant', name: 'Quadrant', box: ['Quadrant'], must: true },
-    { key: 'category', name: 'Category of work', box: ['Category of work'], line: ['Category'], must: true },
-    { key: 'work', name: 'Type of work', box: ['Type of work'], line: ['Work'], must: true },
-    { key: 'description', name: 'Description', box: ['Detailed description of work', 'Description of work', 'Description'], must: true },
-    { key: 'location', name: 'Specific location', box: ['Specific location', 'Specific location / additional information'], line: ['Location'] },
-    { key: 'tempGas', name: 'Temporary gas', box: ['Temporary gas'] },
+    { key: 'category', name: 'Category of work', city: 'ResidentialCommercial', box: ['Category of work'], line: ['Category'], must: true },
+    { key: 'work', name: 'Type of work', city: 'TypeOfWork2', box: ['Type of work'], line: ['Work'], must: true },
+    { key: 'suite', name: 'Suite', city: 'WebAddressSuite', box: ['Suite', 'Suite #', 'Unit #'], line: ['Unit'] },
+    { key: 'building', name: 'Building number', city: 'WebAddressHouseNumber', box: ['Building #', 'Building', 'House #', 'House No'], must: true },
+    { key: 'street', name: 'Street name', city: 'WebAddressStreetName', box: ['Street name', 'Street'], must: true },
+    { key: 'type', name: 'Street type', city: 'WebAddressStreetTypeName', box: ['Street type'], must: true },
+    { key: 'quadrant', name: 'Quadrant', city: 'WebAddressQuadrant', box: ['Quadrant'], must: true },
+    { key: 'description', name: 'Description', city: 'Remarks', box: ['Detailed description of work', 'Description of work', 'Description'], must: true },
+    { key: 'location', name: 'Specific location', city: 'SpecificLocation', box: ['Specific location', 'Specific location / additional information'], line: ['Location'] },
     { key: 'btu', name: 'BTU capacity', box: ['BTU', 'BTU capacity', 'British Thermal Units capacity'] },
     { key: 'cfm', name: 'CFM capacity', box: ['CFM', 'CFM capacity', 'Cubic feet per minute capacity'] },
     { key: 'area', name: 'Floor area', box: ['Floor area'] },
-    { key: 'cost', name: 'Total job cost', box: ['Total job cost', 'Job cost', 'Job costs'], line: ['Cost'], kind: 'money', must: true },
-    { key: 'jobName', name: 'Job name', box: ['Job name'], must: true },
-    { key: 'jobNumber', name: 'Job number', box: ['Job number', 'Job #'] },
-    { key: 'cqt', name: 'CQT', box: ['CQT', 'CQT name', 'City qualified tradesman', 'City qualified tradesman name', 'City qualified tradesperson'], kind: 'person', must: true },
-    { key: 'cqtPhone', name: 'CQT phone', box: ['CQT phone number', 'CQT phone'], kind: 'phone', must: true },
-    { key: 'cqtEmail', name: 'CQT email', box: ['CQT email address', 'CQT email'], kind: 'email', must: true },
-    { key: 'cqtEmail2', name: 'CQT email, typed again', box: ['Re-type CQT email', 'Re-type CQT email address', 'Retype CQT email'], kind: 'email' },
-    { key: 'contact', name: 'On-site contact', box: ['Contact name', 'On-site contractor contact name', 'On-site contact name'], line: ['Contact', 'On-site contact'], must: true },
-    { key: 'contactPhone', name: 'On-site contact phone', box: ['Contact phone number', 'On-site contractor contact phone number'], line: ['Contact phone'], kind: 'phone' },
+    { key: 'cost', name: 'Total job cost', city: 'TotalJobCost', box: ['Total job cost', 'Job cost', 'Job costs'], line: ['Cost'], kind: 'money', must: true },
+    { key: 'jobName', name: 'Job name', city: 'ProjectName', box: ['Job name'], must: true },
+    { key: 'jobNumber', name: 'Job number', city: 'MyProjectNumber', box: ['Job number', 'Job #'] },
+    { key: 'cqt', name: 'CQT', city: 'CityQualifiedTradesmen', box: ['CQT', 'CQT name', 'City qualified tradesman', 'City qualified tradesman name', 'City qualified tradesperson'], kind: 'person', must: true },
+    { key: 'cqtPhone', name: 'CQT phone', city: 'CQTContactNumber', box: ['CQT phone number', 'CQT phone'], kind: 'phone', must: true },
+    { key: 'cqtEmail', name: 'CQT email', box: ['CQT email address', 'CQT email'], kind: 'email' },
+    { key: 'cqtEmail2', name: 'CQT email, typed again', again: 'cqtEmail', box: ['Re-type CQT email', 'Re-type CQT email address', 'Retype CQT email'], kind: 'email' },
+    { key: 'contact', name: 'On-site contact', city: 'SiteContactFieldAgent', box: ['Contact name', 'On-site contractor contact name', 'On-site contact name'], line: ['Contact', 'On-site contact'], kind: 'person', must: true },
+    { key: 'contactPhone', name: 'On-site contact phone', city: 'OSContactPhoneNum', box: ['Contact phone number', 'On-site contractor contact phone number'], line: ['Contact phone'], kind: 'phone' },
     { key: 'contactEmail', name: 'On-site contact email', box: ['Contact email', 'Contact email address', 'On-site contractor contact email address'], kind: 'email' },
-    { key: 'owner', name: 'Owner', box: ['Homeowner name', 'Owner name', 'Property owner name', 'Owner'], line: ['Homeowner', 'Property owner'], must: true },
-    { key: 'ownerPhone', name: 'Owner phone', box: ['Homeowner phone number', 'Owner phone number', 'Property owner phone number'], line: ['Owner phone', 'Homeowner phone'], kind: 'phone', must: true },
-    { key: 'ownerEmail', name: 'Owner email', box: ['Homeowner email address', 'Homeowner email', 'Owner email address', 'Owner email', 'Property owner email address'], kind: 'email' },
-    { key: 'buildingPermit', name: 'Related building permit', box: ['Related building permit number', 'Related building permit'], line: ['Building permit'] }
+    { key: 'tempGas', name: 'Temporary gas', city: 'TemporaryGasYesNo', box: ['Temporary gas'] },
+    { key: 'opTest', name: 'Operational test', city: 'OperationalTestRequiredYesNo', box: ['Operational test required', 'Operational test'] },
+    { key: 'owner', name: 'Owner', city: 'HomeownerName', box: ['Homeowner name', 'Owner name', 'Property owner name', 'Owner'], line: ['Homeowner', 'Property owner'], must: true },
+    { key: 'ownerPhone', name: 'Owner phone', city: 'HomeownerContactNumber', box: ['Homeowner phone number', 'Owner phone number', 'Property owner phone number'], line: ['Owner phone', 'Homeowner phone'], kind: 'phone', must: true },
+    { key: 'ownerEmail', name: 'Owner email', city: 'HomeownersEmailAddress', box: ['Homeowner email address', 'Homeowner email', 'Owner email address', 'Owner email', 'Property owner email address'], kind: 'email' },
+    { key: 'ownerEmail2', name: 'Owner email, typed again', again: 'ownerEmail', city: 'HomeownersEmailAddressConfirm', box: ['Re-type homeowner email', 'Re-type homeowner email address', 'Confirm homeowner email address'], kind: 'email' },
+    { key: 'buildingPermit', name: 'Related building permit', city: 'RelatedBuildingPermitNumber', box: ['Related building permit number', 'Related building permit'], line: ['Building permit'] }
   ];
   const ADDRESS_PARTS = ['suite', 'building', 'street', 'type', 'quadrant'];
-  const SAME_BOX = ['On-site contractor contact same as CQT', 'On-site contractor same as CQT', 'Same as CQT'];
+  const SAME_AS_CQT = { city: 'OnSiteContactSameAsCQT', box: ['On-site contractor contact same as CQT', 'On-site contractor same as CQT', 'Same as CQT'] };
   const ONE_ADDRESS_BOX = ['Job address', 'Address of job', 'Address'];
 
   // Boxes it won't touch, even if a line asks it to.
@@ -380,9 +404,16 @@ function permitFiller(mode, sample) {
       else if (open) open.value = (open.value + ' ' + raw.trim()).trim();
       else job.loose.push(raw.trim());
     }
+    let person = '';
     for (const { name, value } of lines) {
+      const words = plain(name);
+      let key = LINE_NAMES[words];
+      // A line that only says "Phone" or "Email" belongs to the person above it.
+      if (/^(owner|cqt|contact)$/.test(key)) person = key;
+      else if (!key && person && /^(PHONE|PHONE NUMBER|EMAIL|E MAIL|EMAIL ADDRESS)$/.test(words)) key = person + (words[0] === 'P' ? 'Phone' : 'Email');
+      // "Work: Improvement" is the type of work. "Work: furnace" isn't.
+      if (words === 'WORK' && !/^(NEW|IMPROVEMENT)$/.test(plain(value))) key = '';
       if (/^(N\/?A|NONE|NIL|TBD|UNKNOWN|-+|\?+)?$/i.test(value)) continue;   // the same as leaving it blank
-      const key = LINE_NAMES[plain(name)];
       if (!key) job.extra.push({ name, value });
       else if (job.got[key] && plain(job.got[key]) !== plain(value)) job.clash[key] = true;
       else job.got[key] = value;
@@ -402,6 +433,8 @@ function permitFiller(mode, sample) {
     return { value };
   }
 
+  const MISSING = 'It wasn’t in what you pasted.';
+
   // Turns the pasted lines into a list of things to put in boxes.
   function makePlan(job) {
     const got = { ...job.got }, why = {};
@@ -418,17 +451,17 @@ function permitFiller(mode, sample) {
     }
     if (got.type) got.type = STREET_TYPES[plain(got.type)] ? plain(got.type) : FROM_CODE[plain(got.type)] || SHORT_FORMS[plain(got.type)] || got.type;
     if (job.got.type && plain(job.got.type) === 'GR') { got.type = ''; why.type = readAddress('1 A GR NW').why.type; }
-    if (got.cqtEmail) got.cqtEmail2 = got.cqtEmail;
+    for (const f of FIELDS) if (f.again && got[f.again]) got[f.key] = got[f.again];
     const same = /^SAME( AS (THE )?CQT)?$/.test(plain(got.contact));
 
     const plan = [];
     for (const f of FIELDS) {
-      const item = { key: f.key, name: f.name, box: f.box, kind: f.kind, must: f.must, value: got[f.key] || '' };
-      if (f.key === 'contact' && same) Object.assign(item, { box: SAME_BOX, kind: 'tick', value: 'Same as CQT' });
+      const item = { key: f.key, name: f.name, city: f.city, box: f.box, kind: f.kind, must: f.must, again: f.again, value: got[f.key] || '' };
+      if (f.key === 'contact' && same) Object.assign(item, SAME_AS_CQT, { kind: 'tick', value: 'Same as CQT' });
       if (job.clash[f.key]) item.why = 'You pasted two different answers for this.';
       else if (why[f.key]) item.why = why[f.key];
       else if (item.value) Object.assign(item, tidy(item.kind, item.value));
-      else if (f.must) item.why = 'It wasn’t in what you pasted.';
+      else if (f.must) item.why = MISSING;
       else continue;
       if (item.why && !job.clash[f.key] && ADDRESS_PARTS.includes(f.key)) item.value = '';
       plan.push(item);
@@ -439,7 +472,7 @@ function permitFiller(mode, sample) {
 
   const standard = a => `${a.suite ? '#' + a.suite + ' ' : ''}${a.building} ${a.street} ${STREET_TYPES[a.type]} ${a.quadrant}`;
 
-  if (mode === 'rules') return { plain, readAddress, readLines, makePlan, standard, STREET_TYPES, FROM_CODE, LINE_NAMES };
+  if (mode === 'rules') return { VERSION, plain, readAddress, readLines, makePlan, standard, FIELDS, STREET_TYPES, FROM_CODE, LINE_NAMES };
 
   // ---- Finding the boxes ---------------------------------------------------
 
@@ -531,7 +564,22 @@ function permitFiller(mode, sample) {
     const labelFirst = label && (label.contains(first) || label.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING);
     return [...legend, ...nearby(labelFirst ? label : first)].filter(plain);
   }
-  const choiceName = radio => radio.labels && radio.labels[0] ? wordsIn(radio.labels[0]) : after(radio);
+  const choiceName = choice => choice.tagName === 'OPTION' ? choice.text : choice.labels && choice.labels[0] ? wordsIn(choice.labels[0]) : after(choice);
+
+  // The City's own name for a box: TotalJobCost, from TotalJobCost_123.
+  const CITY_NAMES = new Set([...FIELDS, SAME_AS_CQT].map(f => f.city).filter(Boolean));
+  const CITY_PHONES = new Set(FIELDS.filter(f => f.kind === 'phone').map(f => f.city));
+  function cityName(el) {
+    const name = String(el.name || ''), end = name.indexOf('_');
+    return CITY_NAMES.has(name.slice(0, end)) ? name.slice(0, end) : '';
+  }
+  // The City's phone numbers take three boxes: CQTContactNumber_1, _2 and _3.
+  function phoneParts(el, doc) {
+    const city = cityName(el);
+    if (!CITY_PHONES.has(city) || el.name !== city + '_1') return null;
+    const parts = [1, 2, 3].map(n => doc.querySelector(`input[name="${city}_${n}"]`));
+    return parts.every(Boolean) ? parts : null;
+  }
 
   function findBoxes() {
     const list = [];
@@ -548,8 +596,11 @@ function permitFiller(mode, sample) {
           box = { kind: 'radio', el, radios, raw: groupNames(radios) };
         } else {
           if (!onScreen(el)) continue;
-          box = { kind: type === 'checkbox' ? 'tick' : el.tagName === 'SELECT' ? 'list' : 'text', el, raw: boxNames(el) };
+          const parts = phoneParts(el, doc);
+          if (parts) parts.forEach(part => done.add(part));
+          box = { kind: type === 'checkbox' ? 'tick' : el.tagName === 'SELECT' ? 'list' : 'text', el, parts, raw: boxNames(el) };
         }
+        box.city = cityName(el);
         box.names = box.raw.map(plain);
         box.starred = box.raw.some(w => w.includes('*')) || el.required || el.getAttribute('aria-required') === 'true';
         list.push(box);
@@ -557,14 +608,23 @@ function permitFiller(mode, sample) {
     }
     return list;
   }
-  const matching = (boxes, names) => { const want = names.map(plain); return boxes.filter(b => b.names.some(n => want.includes(n))); };
+  // The City's name settles it. Without one, go by what's printed beside the box.
+  function matching(boxes, want) {
+    const named = boxes.filter(b => b.city && b.city === want.city);
+    if (named.length) return named;
+    const names = want.box.map(plain);
+    return boxes.filter(b => (want.extra || !b.city) && b.names.some(n => names.includes(n)));
+  }
 
   // ---- Filling them in -----------------------------------------------------
 
   // Every way the form might write this answer in a list of choices.
   function spellings(item) {
     const v = squash(item.value);
-    if (item.key === 'type' && STREET_TYPES[item.value]) { const c = STREET_TYPES[item.value]; return [v, c, c + v, v + c]; }
+    if (item.key === 'type' && STREET_TYPES[item.value]) {
+      const c = STREET_TYPES[item.value];
+      return [v, c, c + v, v + c, ...(v === 'WALK' ? ['WALKWALKWAY'] : [])];      // the City's list has "WALK / WALKWAY"
+    }
     if (item.key === 'quadrant' && QUADRANTS[v]) { const full = QUADRANTS[v]; return [v, full, v + full, full + v]; }
     if (/^(YES|Y)$/.test(v)) return ['YES', 'Y'];
     if (/^(NO|N)$/.test(v)) return ['NO', 'N'];
@@ -572,19 +632,29 @@ function permitFiller(mode, sample) {
   }
   const fits = (item, text) => item.kind === 'person' ? sameWords(item.value, text) : spellings(item).includes(squash(text));
 
-  function type(el, value) {
-    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, value);
-    for (const name of ['input', 'change', 'blur']) el.dispatchEvent(new Event(name, { bubbles: name !== 'blur' }));
+  // Clicks into the box, changes it, and lets the page know. The City's form only needs to hear "change".
+  // Newer kinds of pages want "input" too. A phone number's three parts all go in before the page hears about any.
+  const hasMouse = matchMedia('(pointer: fine)').matches;                          // on a phone, clicking in brings up the keyboard
+  function type(box, values) {
+    const els = box.parts || [box.el], click = hasMouse && document.hasFocus();
+    if (click && !box.parts) box.el.focus({ preventScroll: true });
+    els.forEach((el, i) => Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, values[i]));
+    for (const el of els) {
+      for (const name of box.city ? ['change'] : ['input', 'change']) el.dispatchEvent(new Event(name, { bubbles: true }));
+      if (!click || box.kind === 'list') el.dispatchEvent(new Event('blur'));      // for the rest, clicking into the next box does this
+    }
   }
 
   // Puts one answer in one box. Gives back a reason if it can't.
   function put(box, item) {
     const el = box.el;
-    if (box.names.some(n => HANDS_OFF.test(n))) return 'This one is yours to do.';
-    if (el.disabled || el.readOnly) return 'That box is locked.';
+    if (!box.city && box.names.some(n => HANDS_OFF.test(n))) return 'This one is yours to do.';
+    if ((box.parts || [el]).some(e => e.disabled || e.readOnly)) return 'That box is locked.';
     if (box.kind === 'text') {
-      if (el.maxLength > 0 && item.value.length > el.maxLength) return `Too long. The box holds ${el.maxLength} characters and this is ${item.value.length}.`;
-      type(el, item.value);
+      const d = digits(item.value);
+      if (box.parts) type(box, [d.slice(0, 3), d.slice(3, 6), d.slice(6)]);
+      else if (el.maxLength > 0 && item.value.length > el.maxLength) return `Too long. The box holds ${el.maxLength} characters and this is ${item.value.length}.`;
+      else type(box, [item.value]);
       return '';
     }
     if (box.kind === 'tick') {
@@ -594,66 +664,102 @@ function permitFiller(mode, sample) {
       if (el.checked !== yes) el.click();
       return '';
     }
-    const choices = box.kind === 'list' ? [...el.options].map(o => ({ o, text: o.text })) : box.radios.map(o => ({ o, text: choiceName(o) }));
-    const hits = choices.filter(c => fits(item, c.text));
+    const choices = box.kind === 'list' ? [...el.options] : box.radios;
+    let hits = choices.filter(c => fits(item, choiceName(c)));
+    if (!hits.length) hits = choices.filter(c => fits(item, c.value));
+    if (!hits.length && item.kind === 'person') {                                  // the form may add an initial or a licence number
+      const words = plain(item.value).split(' ');
+      hits = choices.filter(c => words.every(w => plain(choiceName(c)).split(' ').includes(w)));
+    }
     if (hits.length !== 1) return hits.length ? 'More than one choice on the form matches.' : `“${item.value}” isn’t one of the choices on the form.`;
-    if (box.kind === 'list') type(el, hits[0].o.value);
-    else if (!hits[0].o.checked) hits[0].o.click();
+    item.picked = choiceName(hits[0]).trim();
+    if (item.kind === 'person') item.value = item.picked;
+    if (box.kind === 'list') type(box, [hits[0].value]);
+    else if (!hits[0].checked) hits[0].click();
     return '';
   }
 
   // What the box says right now.
   function reads(box) {
-    if (box.kind === 'text') return box.el.value;
+    if (box.kind === 'text') return (box.parts || [box.el]).map(el => el.value).join('');
     if (box.kind === 'tick') return box.el.checked ? 'ticked' : '';
-    if (box.kind === 'radio') { const on = box.radios.find(r => r.checked); return on ? choiceName(on) : ''; }
+    if (box.kind === 'radio') { const on = box.radios.find(r => r.checked); return on ? choiceName(on).trim() : ''; }
     const o = box.el.selectedOptions[0];
-    return o && box.el.value !== '' && !/^(PLEASE )?(SELECT|CHOOSE)\b/.test(plain(o.text)) ? o.text : '';
+    return o && box.el.value !== '' && !/^(PLEASE )?(SELECT|CHOOSE)\b/.test(plain(o.text)) ? o.text.trim() : '';
   }
   function kept(box, item) {
     const now = reads(box);
     if (box.kind === 'tick') return !!now === item.yes;
-    if (box.kind !== 'text') return !!now && fits(item, now);
+    if (box.kind !== 'text') return !!now && plain(now) === plain(item.picked);
     if (item.kind === 'phone') return digits(now) === digits(item.value);
     if (item.kind === 'money') return now.trim() !== '' && Number(now.replace(/[$, ]/g, '')) === Number(item.value);
     const flat = t => t.trim().replace(/\s+/g, ' ').toUpperCase();
     return flat(now) === flat(item.value);
   }
 
+  // The phone number the City's list has for the CQT that was picked, if it has one.
+  function listedPhone(results) {
+    const cqt = results.find(r => r.key === 'cqt' && r.state === 'ok');
+    const choice = cqt && cqt.box.kind === 'list' && cqt.box.el.selectedOptions[0];
+    const d = digits(choice && choice.getAttribute('phone') || '');
+    return d.length === 10 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : '';
+  }
+
+  const wait = ms => new Promise(done => setTimeout(done, ms));
+  const PAUSE = 250;                       // The page needs a moment after each answer.
+  let stopped = false;                     // Set when the panel is closed part way through.
+
   async function fill(text) {
     const job = readLines(text);
     const { plan, address } = makePlan(job);
     let boxes = findBoxes();
     const results = [];
+    const on = key => matching(boxes, FIELDS.find(f => f.key === key));
 
     // Some versions of the form have one address box with a drop-down instead of five boxes.
-    const one = matching(boxes, ONE_ADDRESS_BOX).filter(b => b.kind === 'text');
-    const split = matching(boxes, FIELDS[1].box).length || matching(boxes, FIELDS[2].box).length;
     let items = plan;
-    if (!split) {
+    if (!on('building').length && !on('street').length) {
       items = plan.filter(i => !ADDRESS_PARTS.includes(i.key));
-      const trouble = address ? Object.values(address.why)[0] : 'It wasn’t in what you pasted.';
-      const row = { key: 'address', name: 'Job address', state: 'check', value: trouble ? '' : standard(address), why: trouble };
-      if (!trouble && one.length === 1) { type(one[0].el, row.value); row.box = one[0]; row.why = 'Typed in for you. If a list drops down, pick the address from it.'; }
-      else if (!trouble) row.why = 'Couldn’t find the address boxes on this page.';
-      results.push(row);
+      const one = matching(boxes, { box: ONE_ADDRESS_BOX }).filter(b => b.kind === 'text');
+      const row = one.length === 1 && (one[0].el.closest('tr,p,li') || one[0].el.parentElement);
+      const alone = row && !boxes.some(b => b !== one[0] && row.contains(b.el));      // not the first of five
+      const trouble = address ? Object.values(address.why)[0] : MISSING;
+      const result = { key: 'address', name: 'Job address', state: 'check', value: trouble ? '' : standard(address), why: trouble };
+      if (!trouble && alone) {
+        type(one[0], [result.value]);
+        result.box = one[0];
+        result.why = 'Typed in for you. If a list drops down, pick the address from it.';
+        await wait(PAUSE);
+      } else if (!trouble) result.why = 'Couldn’t find the address boxes on this page.';
+      results.push(result);
     } else if (!address && !ADDRESS_PARTS.some(p => job.got[p])) {
       items = plan.filter(i => !ADDRESS_PARTS.includes(i.key));
-      results.push({ key: 'address', name: 'Job address', state: 'check', why: 'It wasn’t in what you pasted.', boxes: matching(boxes, FIELDS.slice(1, 5).flatMap(f => f.box)) });
+      results.push({ key: 'address', name: 'Job address', state: 'check', why: MISSING, boxes: ADDRESS_PARTS.flatMap(on) });
     }
 
     for (const item of items) {
-      const row = { ...item, state: 'check' };
+      if (stopped) return null;
+      boxes = findBoxes();                                                         // each time, because one answer can bring up another box
+      if (item.key === 'contact' && item.value && item.kind !== 'tick') {          // someone else is the contact, so it isn't "same as CQT"
+        const same = matching(boxes, SAME_AS_CQT)[0];
+        if (same && same.el.checked) { same.el.click(); await wait(PAUSE); boxes = findBoxes(); }
+      }
+      const hits = matching(boxes, item);
+      const row = { ...item, item, state: 'check', box: hits[0] };
+      if (row.why === MISSING) {
+        if (!hits.length) continue;                                                // the form isn't asking for it
+        const now = hits.length === 1 ? reads(hits[0]) : '', listed = item.key === 'cqtPhone' ? listedPhone(results) : '';
+        if (now) Object.assign(row, { state: 'there', value: now, why: '' });
+        else if (listed) Object.assign(row, { value: listed, why: '', note: 'From the City’s own list.' });
+      }
       results.push(row);
-      const hits = matching(boxes, item.box);
-      row.box = hits[0];
-      if (item.why) continue;
+      if (row.why || row.state === 'there') continue;
       if (hits.length === 1) {
         row.why = put(hits[0], row);
-        if (!row.why) row.state = 'ok';
+        if (!row.why) { row.state = 'ok'; await wait(PAUSE); }
       } else if (hits.length) {
         row.why = `Found ${hits.length} boxes with this name, so it’s your pick.`;
-      } else if (item.key === 'cqtEmail2') {
+      } else if (item.again) {
         results.pop();
       } else {
         row.state = item.must ? 'check' : 'unused';
@@ -661,12 +767,22 @@ function permitFiller(mode, sample) {
       }
     }
 
-    // Give the page a moment to react, then check that everything is still there.
-    await new Promise(done => setTimeout(done, 300));
-    boxes = findBoxes();
-    for (const row of results.filter(r => r.state === 'ok')) {
-      row.box = matching(boxes, row.box.raw)[0] || row.box;
-      if (kept(row.box, row)) continue;
+    // Check that everything is still there. If the page undid something, try that one once more.
+    const undone = async () => {
+      const at = document.activeElement;
+      if (at && at !== host && at.matches(CONTROLS)) at.blur();
+      await wait(PAUSE + 50);
+      boxes = findBoxes();
+      return results.filter(r => r.state === 'ok').filter(r => { r.box = matching(boxes, r.item)[0] || r.box; return !kept(r.box, r); });
+    };
+    const again = await undone();
+    for (const row of again) {
+      if (stopped) return null;
+      row.why = put(row.box, row);
+      if (row.why) row.state = 'check';
+      await wait(PAUSE);
+    }
+    for (const row of again.length ? await undone() : []) {
       const now = reads(row.box);
       row.state = 'check';
       row.why = now ? `The page changed it to “${now}”.` : 'The page cleared it.';
@@ -676,10 +792,12 @@ function permitFiller(mode, sample) {
     const covered = results.flatMap(r => [r.box && r.box.el, ...(r.boxes || []).map(b => b.el)]);
     const sameContact = results.some(r => r.key === 'contact' && r.state === 'ok' && r.kind === 'tick');
     for (const box of boxes) {
-      if (!box.starred || box.kind === 'tick' || !box.raw.length || reads(box) || covered.includes(box.el)) continue;
-      if (box.names.some(n => HANDS_OFF.test(n)) || (sameContact && box.names.some(n => /CONTACT/.test(n)))) continue;
-      const name = box.raw[0].replace(/[*:]/g, '').replace(/\s+/g, ' ').trim();
-      results.push({ key: 'star ' + name, name, state: 'check', box, why: 'The form wants this, and it wasn’t in what you pasted.' });
+      const known = box.city && FIELDS.find(f => f.city === box.city);
+      if (!box.starred || box.kind === 'tick' || !(known || box.raw.length) || reads(box) || covered.includes(box.el)) continue;
+      if (known && known.key === 'suite') continue;                                // the star is for the whole address, and a house has no suite
+      if (!known && (box.names.some(n => HANDS_OFF.test(n)) || (sameContact && box.names.some(n => /CONTACT/.test(n))))) continue;
+      const name = known ? known.name : box.raw[0].replace(/[*:]/g, '').replace(/\s+/g, ' ').trim();
+      if (!results.some(r => known ? r.box && r.box.city === box.city : plain(r.name) === plain(name))) results.push({ key: 'star ' + name, name, state: 'check', box, why: 'The form wants this, and it’s still empty.' });
     }
     return { results, job, found: results.some(r => r.box) };
   }
@@ -727,13 +845,15 @@ function permitFiller(mode, sample) {
   const old = document.getElementById('permit-filler');
   const host = make('div', { id: 'permit-filler' });
   host.pasted = sample || (old && old.pasted) || '';
+  if (old && old.stop) old.stop();
   if (old) old.remove();
+  host.stop = () => { stopped = true; };
   const root = host.attachShadow({ mode: 'open' });
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(STYLE);
   root.adoptedStyleSheets = [sheet];
   const body = make('div', { className: 'body' });
-  const close = make('button', { className: 'x', type: 'button', textContent: '×', onclick: () => host.remove() });
+  const close = make('button', { className: 'x', type: 'button', textContent: '×', onclick: () => { host.stop(); host.remove(); } });
   close.setAttribute('aria-label', 'Close Permit Filler');
   const panel = make('div', { className: 'panel' }, make('div', { className: 'top' }, make('h2', { textContent: 'Permit Filler' }), close), body);
   panel.setAttribute('role', 'dialog');
@@ -750,7 +870,7 @@ function permitFiller(mode, sample) {
     const go = make('button', { className: 'go', type: 'button', textContent: 'Fill the form' });
     go.onclick = () => run(go);
     body.replaceChildren(label, area, warn, make('div', { className: 'buttons' }, go),
-      make('p', { className: 'note', textContent: 'Nothing is sent or saved, and it won’t click Next.' }));
+      make('p', { className: 'note', textContent: `Nothing is sent or saved, and it won’t click Next. This is version ${VERSION}.` }));
     if (!host.pasted) area.focus();
   }
 
@@ -766,7 +886,12 @@ function permitFiller(mode, sample) {
       return body.querySelector('.buttons').replaceChildren(anyway);
     }
     button.disabled = true;
-    const { results, found, job } = await fill(host.pasted);
+    button.textContent = 'Filling it in…';
+    let outcome;
+    try { outcome = await fill(host.pasted); }
+    catch (e) { return askForLines(`Something went wrong part way through, so check what’s on the form before you go on. (${e.message})`); }
+    if (!outcome) return;                  // the panel was closed
+    const { results, found, job } = outcome;
     if (!found) return askForLines('This doesn’t look like the permit form. Go to the page that asks for the job address and try again.');
     showResults(results, job);
   }
@@ -785,15 +910,18 @@ function permitFiller(mode, sample) {
     const mark = make('span', { className: 'mark ' + (ok ? 'yes' : 'no'), textContent: ok ? '✓' : row.state === 'check' ? '✗' : '' });
     mark.setAttribute('aria-hidden', 'true');
     const words = make('div', {}, make('b', { textContent: row.name }));
-    if (!ok && row.why) words.append(make('div', { textContent: row.why }));
+    if (row.why || row.note) words.append(make('div', { textContent: row.why || row.note }));
     if (row.value) words.append(make('div', { className: 'value', textContent: row.value }));
     const item = make('li', {}, mark, words);
     if (!ok && row.value) item.append(copyButton(row.value));
     return item;
   }
   function showResults(results, job) {
-    const need = results.filter(r => r.state === 'check'), ok = results.filter(r => r.state === 'ok'), unused = results.filter(r => r.state === 'unused');
-    for (const r of [...ok, ...need]) if (r.box && r.box.kind !== 'tick' && r.box.kind !== 'radio') r.box.el.style.outline = `2px solid ${r.state === 'ok' ? '#2c9a63' : '#d0453a'}`;
+    const need = results.filter(r => r.state === 'check'), ok = results.filter(r => r.state === 'ok');
+    for (const r of [...ok, ...need]) {
+      if (!r.box || r.box.kind === 'tick' || r.box.kind === 'radio') continue;
+      for (const el of r.box.parts || [r.box.el]) el.style.outline = `2px solid ${r.state === 'ok' ? '#2c9a63' : '#d0453a'}`;
+    }
     const top = make('p', {}, make('b', { textContent: need.length ? `${ok.length} filled in, ${need.length} for you to do.` : `All ${ok.length} filled in.` }), ' Nothing has been submitted.');
     top.setAttribute('role', 'status');
     const parts = [top];
@@ -802,7 +930,8 @@ function permitFiller(mode, sample) {
     if (job.loose.length) parts.push(make('p', { className: 'warn', textContent: `Skipped, because there was no name in front: ${job.loose.join(' / ')}` }));
     if (results.some(r => r.key === 'owner' && r.state === 'ok')) parts.push(make('p', { className: 'warn mind', textContent: 'Check that this is the registered owner. The City won’t take a tenant or a property manager.' }));
     group('Filled in', ok);
-    group('Not on this page', unused);
+    group('Already on the form', results.filter(r => r.state === 'there'));
+    group('Not on this page', results.filter(r => r.state === 'unused'));
     const back = make('button', { type: 'button', textContent: 'Back to the job', onclick: () => askForLines() });
     parts.push(make('p', { className: 'note', textContent: 'Read the whole form over before you click Next.' }), make('div', { className: 'buttons' }, back));
     body.replaceChildren(...parts);
@@ -817,8 +946,11 @@ function permitFiller(mode, sample) {
   const rules = permitFiller('rules');
   const $ = id => document.getElementById(id);
 
-  // The bookmark holds the whole tool, so it works without this page.
-  $('bookmark').href = 'javascript:' + encodeURIComponent('(' + permitFiller + ')()');
+  // The bookmark holds the whole tool, so it works without this page. Comments and indents are left out,
+  // because Firefox won't keep a bookmark that's longer than 65,536 characters.
+  const short = String(permitFiller).replace(/^\s*(\/\/.*)?\n/gm, '').replace(/^\s+/gm, '');
+  $('bookmark').href = 'javascript:' + encodeURIComponent('(' + short + ')()');
+  $('version').textContent = rules.VERSION;
 
   for (const [name, code] of Object.entries(rules.STREET_TYPES)) {
     $('types').append(new Option(name, code));
