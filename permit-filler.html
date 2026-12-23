@@ -25,7 +25,7 @@
   <div class="marks"><p class="number" aria-hidden="true">No. 0001</p><p class="stamp">Unofficial</p></div>
   <h1>Permit Filler</h1>
   <p class="lede">The City of Calgary’s contractor permit form can time out after about 10 minutes, and it doesn’t tell you until you submit. Paste in a job and this fills it out in seconds.</p>
-  <p>A tick means the right words are in the right box. If it isn’t sure, you get a cross and do that one yourself.</p>
+  <p>A tick means the right words are in the right box. If it isn’t sure, you get a cross and do that one yourself. A timer turns red as you get close to 10 minutes.</p>
   <p class="soft">Not made or approved by the City of Calgary.</p>
   <nav class="jump"><a href="#try">Try it</a> <a href="#use">Use it</a> <a href="#info">Permit info</a></nav>
 </header>
@@ -95,7 +95,7 @@
       <li>Click the bookmark, paste in the job, and press <b>Fill the form</b>.<br><span class="soft">Keep a copy of the job until the permit’s booked, in case the City’s site times out.</span></li>
       <li>Do the crosses yourself, read the whole form over, then click Next.</li>
     </ol>
-    <p><b>Dragged it here before?</b> Bookmarks don’t update themselves, so delete the old one and drag this one instead. This is version <span id="version">2</span>, and it says so when you open it.</p>
+    <p><b>Dragged it here before?</b> Bookmarks don’t update themselves, so delete the old one and drag this one instead. This is version <span id="version">3</span>, and it says so when you open it.</p>
 
     <h3>What to paste</h3>
     <p>One line each: a name, a colon, then the answer. Skip anything you don’t have. Temporary gas and operational test are only on the gas form. For the contact, you can write “same as CQT”. If the form has a box that isn’t on this list, add a line that starts with the name printed beside that box.</p>
@@ -121,7 +121,7 @@ Owner email:</pre>
     <h3>What it won’t do</h3>
     <p>It never clicks Next, ticks the declaration, ticks “working without a permit”, or touches payment. It doesn’t send or save anything, so the job stays in your browser tab.</p>
     <h3>How much it’s been tested</h3>
-    <p>Version 2 has been used to book one real permit on the City’s site so far, in December 2026. It hasn’t been tried on every kind of trade permit, so you may still get a cross or two. Always read the whole form over before you click Next.</p>
+    <p>Version 2 has been used to book one real permit on the City’s site so far, in December 2026. Version 3 only adds the timer. It hasn’t been tried on every kind of trade permit, so you may still get a cross or two. Always read the whole form over before you click Next.</p>
   </section>
 
   <section id="info">
@@ -211,7 +211,7 @@ Owner email:</pre>
 function permitFiller(mode, sample) {
   'use strict';
 
-  const VERSION = 2;     // Add one whenever the tool changes. Bookmarks don't update themselves.
+  const VERSION = 3;     // Add one whenever the tool changes. Bookmarks don't update themselves.
 
   // ---- Words ---------------------------------------------------------------
 
@@ -808,14 +808,16 @@ function permitFiller(mode, sample) {
   const STYLE = `
     :host { all: initial; }
     * { box-sizing: border-box; margin: 0; }
-    .panel { --sheet:#fff; --ink:#1b1c22; --soft:#484c5a; --line:#c6cee6; --go:#1c6e46; --stop:#b91c26; --print:#1d3f94; --on-print:#fff; --tint:#f5f7fc;
+    .panel { --sheet:#fff; --ink:#1b1c22; --soft:#484c5a; --line:#c6cee6; --go:#1c6e46; --stop:#b91c26; --on-stop:#fff; --print:#1d3f94; --on-print:#fff; --tint:#f5f7fc;
       position: fixed; z-index: 2147483647; top: 12px; right: 12px; width: 350px; max-height: calc(100vh - 24px);
       display: flex; flex-direction: column; background: var(--sheet); color: var(--ink); border: 1px solid var(--line);
       border-top: 10px solid #1d3f94; border-radius: 4px; box-shadow: 0 8px 30px rgb(0 0 0 / .25);
       font: 15px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; text-align: left; }
-    @media (prefers-color-scheme: dark) { .panel { --sheet:#171920; --ink:#ecedf2; --soft:#bcbfca; --line:#3a4157; --go:#62c792; --stop:#ff9a94; --print:#b3c3ff; --on-print:#14161d; --tint:#101117; } }
+    @media (prefers-color-scheme: dark) { .panel { --sheet:#171920; --ink:#ecedf2; --soft:#bcbfca; --line:#3a4157; --go:#62c792; --stop:#ff9a94; --on-stop:#14161d; --print:#b3c3ff; --on-print:#14161d; --tint:#101117; } }
     @media (max-width: 640px) { .panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 54vh; border-radius: 10px 10px 0 0; } }
     .top { display: flex; align-items: center; justify-content: space-between; padding: 10px 8px 8px 16px; }
+    .clock { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 0 16px 10px; font-size: 13px; color: var(--soft); }
+    .clock.hot { margin-bottom: 12px; padding: 8px 16px; background: var(--stop); color: var(--on-stop); font-weight: 600; }
     .body { padding: 0 16px 16px; overflow-y: auto; overscroll-behavior: contain; }
     h2 { font: 700 18px/1.2 "Segoe UI", system-ui, sans-serif; color: var(--print); }
     h3 { font: 700 15px/1.3 "Segoe UI", system-ui, sans-serif; color: var(--print); margin: 16px 0 2px; }
@@ -828,6 +830,7 @@ function permitFiller(mode, sample) {
     button.x { border: 0; font-size: 22px; line-height: 1; padding: 8px 12px; }
     button.small { padding: 5px 10px; font-size: 13px; align-self: start; }
     :focus-visible { outline: 3px solid var(--print); outline-offset: 1px; }
+    .clock button { color: inherit; border-color: currentColor; } .clock button:focus-visible { outline-color: currentColor; }
     .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
     ul { list-style: none; padding: 0; }
     li { display: grid; grid-template-columns: 22px 1fr auto; gap: 0 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
@@ -848,15 +851,33 @@ function permitFiller(mode, sample) {
   host.pasted = sample || (old && old.pasted) || '';
   if (old && old.stop) old.stop();
   if (old) old.remove();
-  host.stop = () => { stopped = true; };
+  host.stop = () => { stopped = true; clearInterval(ticking); };
   const root = host.attachShadow({ mode: 'open' });
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(STYLE);
   root.adoptedStyleSheets = [sheet];
   const body = make('div', { className: 'body' });
+  // The City's site can time out about 10 minutes after a page opens, and it doesn't say so until you submit.
+  // There's no way to tell from here whether it has. This only knows how long the page has been open.
+  const TIMES_OUT = 10, NEARLY = 7;
+  const opened = sample ? Date.now() : performance.timeOrigin;                     // the practice form starts from zero
+  const clockSays = make('span'), copyJob = copyButton('Copy the job', () => host.pasted), clock = make('div', { className: 'clock' }, clockSays, copyJob);
+  function tick() {
+    const minutes = Math.floor((Date.now() - opened) / 60000), hot = minutes >= NEARLY, late = minutes >= TIMES_OUT;
+    const says = (minutes < 1 ? 'Page just opened.' : `Page open ${minutes} min.`) + (late
+      ? ' It may have timed out, and it won’t tell you until you submit.'
+      : ` It can time out at about ${TIMES_OUT}${minutes < 1 ? ' min' : ''}${hot ? ', so finish up soon' : ''}.`);
+    copyJob.hidden = !late || !host.pasted.trim();
+    if (clockSays.textContent === says) return;
+    const turned = hot !== clock.classList.contains('hot') || minutes === TIMES_OUT;
+    clockSays.setAttribute('aria-live', turned ? 'polite' : 'off');                // read out when it turns red, not every minute
+    clock.classList.toggle('hot', hot);
+    clockSays.textContent = says;
+  }
+  const ticking = setInterval(tick, 1000);
   const close = make('button', { className: 'x', type: 'button', textContent: '×', onclick: () => { host.stop(); host.remove(); } });
   close.setAttribute('aria-label', 'Close Permit Filler');
-  const panel = make('div', { className: 'panel' }, make('div', { className: 'top' }, make('h2', { textContent: 'Permit Filler' }), close), body);
+  const panel = make('div', { className: 'panel' }, make('div', { className: 'top' }, make('h2', { textContent: 'Permit Filler' }), close), clock, body);
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', 'Permit Filler');
   root.append(panel);
@@ -897,11 +918,10 @@ function permitFiller(mode, sample) {
     showResults(results, job);
   }
 
-  function copyButton(value) {
-    const b = make('button', { className: 'small', type: 'button', textContent: 'Copy' });
-    b.setAttribute('aria-label', `Copy ${value}`);
+  function copyButton(name, value) {
+    const b = make('button', { className: 'small', type: 'button', textContent: name });
     b.onclick = async () => {
-      try { await navigator.clipboard.writeText(value); b.textContent = 'Copied'; }
+      try { await navigator.clipboard.writeText(value()); b.textContent = 'Copied'; }
       catch (e) { b.textContent = 'Copy it by hand'; }
     };
     return b;
@@ -914,7 +934,11 @@ function permitFiller(mode, sample) {
     if (row.why || row.note) words.append(make('div', { textContent: row.why || row.note }));
     if (row.value) words.append(make('div', { className: 'value', textContent: row.value }));
     const item = make('li', {}, mark, words);
-    if (!ok && row.value) item.append(copyButton(row.value));
+    if (!ok && row.value) {
+      const copy = copyButton('Copy', () => row.value);
+      copy.setAttribute('aria-label', `Copy ${row.value}`);
+      item.append(copy);
+    }
     return item;
   }
   function showResults(results, job) {
@@ -940,6 +964,7 @@ function permitFiller(mode, sample) {
   }
 
   askForLines();
+  tick();
 }
 </script>
 

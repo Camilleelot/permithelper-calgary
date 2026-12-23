@@ -228,6 +228,11 @@ const READ = `(() => {
     const bookmark = await site.run(`new Promise(done => { const look = () => { const a = document.getElementById('bookmark'); a && a.protocol === 'javascript:' ? done(a.href) : setTimeout(look, 50); }; look(); })`);
     assert(bookmark.length < 65536, 'Firefox won’t keep a bookmark this long');
     const TOOL = decodeURIComponent(bookmark.slice('javascript:'.length));
+    const practice = await site.run(`(() => {
+      const now = Date.now; Date.now = () => now() + 12 * 60000;                          // after reading the page for 12 minutes
+      document.getElementById('demo').click();
+      return document.getElementById('permit-filler').shadowRoot.querySelector('.clock span').textContent;
+    })()`);
     await site.shut();
 
     async function start(html, job) {
@@ -288,7 +293,43 @@ const READ = `(() => {
       assert.strictEqual(later, soon);
       await shut();
     });
-    console.log(['Every box filled, whatever the page looks like:', ...await everyBox, 'When something is off:', ...await trouble, await closing].join('\n'));
+    const timer = report('the timer, from opening the page to too late', async () => {
+      assert.strictEqual(practice, 'Page just opened. It can time out at about 10 min.', 'the practice form should start from zero');
+      const { run, shut } = await tab('about:blank');
+      await run(`var ahead = 0, running = 0, copied = ''; {
+        const now = Date.now, start = setInterval, stop = clearInterval;
+        Date.now = () => now() + ahead * 60000;
+        window.setInterval = (...all) => { running++; return start(...all); };
+        window.clearInterval = id => { running--; stop(id); };
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { copied = text; } } });
+      }`);
+      await run(TOOL);
+      const at = minutes => run(`(async () => {
+        ahead = ${minutes};
+        await new Promise(done => setTimeout(done, 1200));
+        const clock = document.getElementById('permit-filler').shadowRoot.querySelector('.clock');
+        return [clock.querySelector('span').textContent, clock.classList.contains('hot') ? 'red' : '', clock.querySelector('button').hidden ? '' : 'copy'];
+      })()`);
+      assert.deepStrictEqual(await at(0), ['Page just opened. It can time out at about 10 min.', '', '']);
+      assert.deepStrictEqual(await at(6.9), ['Page open 6 min. It can time out at about 10.', '', '']);
+      assert.deepStrictEqual(await at(7), ['Page open 7 min. It can time out at about 10, so finish up soon.', 'red', '']);
+      const late = 'Page open 12 min. It may have timed out, and it won’t tell you until you submit.';
+      assert.deepStrictEqual(await at(12), [late, 'red', '']);
+      await run(`{
+        const area = document.getElementById('permit-filler').shadowRoot.querySelector('textarea');
+        area.value = 'Address: 1234 5 Street SW'; area.dispatchEvent(new Event('input'));
+      }`);
+      assert.deepStrictEqual(await at(12), [late, 'red', 'copy']);
+      await run(`document.getElementById('permit-filler').shadowRoot.querySelector('.clock button').click()`);
+      assert.strictEqual(await run('copied'), 'Address: 1234 5 Street SW');
+      await run(TOOL);                                                                    // the bookmark, clicked a second time
+      assert.deepStrictEqual(await at(12), [late, 'red', 'copy']);
+      assert.strictEqual(await run('running'), 1);
+      await run(`document.getElementById('permit-filler').shadowRoot.querySelector('button.x').click()`);
+      assert.strictEqual(await run('running'), 0);
+      await shut();
+    });
+    console.log(['Every box filled, whatever the page looks like:', ...await everyBox, 'When something is off:', ...await trouble, await closing, await timer].join('\n'));
     socket.close();
   } finally {
     if (browser.exitCode === null) {
